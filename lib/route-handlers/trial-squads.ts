@@ -197,5 +197,43 @@ export function createTrialSquadHandlers(overrides: Partial<Dependencies> = {}) 
     }
   }
 
-  return { GET, POST, PATCH };
+  async function DELETE(request: Request, context: PatchContext) {
+    const originFailure = sameOriginFailure(request);
+    if (originFailure) return originFailure;
+    const access = await authorizeRequest(["admin", "coach"]);
+    if (!access.user) return privateJson({ error: access.error }, access.status);
+    const { squadId } = await context.params;
+    if (!ObjectId.isValid(squadId)) return privateJson({ error: "Trial squad not found." }, 404);
+    const organizationId = new ObjectId(access.user.organizationId);
+    const squadObjectId = new ObjectId(squadId);
+
+    try {
+      await runTransaction(async (transactionDb, session) => {
+        const squads = transactionDb.collection<TrialSquadDocument>("trialSquads");
+        const squad = await squads.findOne({ _id: squadObjectId, organizationId }, { session });
+        if (!squad) throw Object.assign(new Error("Trial squad not found."), { status: 404 });
+        if (access.user!.role !== "admin" && String(squad.createdBy) !== access.user!.id) {
+          throw Object.assign(new Error("You cannot delete another coach’s squad."), { status: 403 });
+        }
+        if (access.user!.role === "coach" && !await canUseSport(transactionDb, access.user!, squad.sport, session)) {
+          throw Object.assign(new Error("You are no longer assigned to a team in this sport."), { status: 403 });
+        }
+        if (squad.locked) throw Object.assign(new Error("This squad is locked and cannot be deleted."), { status: 409 });
+
+        const deleted = await squads.deleteOne({ _id: squadObjectId, organizationId, locked: false }, { session });
+        if (deleted.deletedCount !== 1) {
+          throw Object.assign(new Error("This squad changed while you were deleting it. Refresh and try again."), { status: 409 });
+        }
+        await transactionDb.collection("trialSquadMembers").deleteMany({ organizationId, squadId: squadObjectId }, { session });
+      });
+      return privateJson({ deleted: true });
+    } catch (error) {
+      if (error && typeof error === "object" && "status" in error) {
+        return privateJson({ error: error instanceof Error ? error.message : "Squad could not be deleted." }, typeof error.status === "number" ? error.status : 400);
+      }
+      return privateJson({ error: "Unable to delete the trial squad." }, 503);
+    }
+  }
+
+  return { GET, POST, PATCH, DELETE };
 }

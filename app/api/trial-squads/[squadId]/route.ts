@@ -5,3 +5,4 @@ export const runtime = "nodejs";
 const handlers = createTrialSquadHandlers();
 
 export const PATCH = handlers.PATCH;
+export const DELETE = handlers.DELETE;
