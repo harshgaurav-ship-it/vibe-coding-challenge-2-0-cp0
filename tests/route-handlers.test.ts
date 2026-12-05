@@ -259,16 +259,11 @@ test("scouts receive only players who meet both readiness rules", async () => {
     teams: { find: () => cursor([team]) },
     athletes: { find: () => cursor(athletes) },
     attendance: {
-      aggregate: () => ({ toArray: async () => [
-        { _id: new ObjectId(ids.player), present: 3, total: 4 },
-        { _id: new ObjectId(ids.otherPlayer), present: 3, total: 4 },
-      ] }),
-    },
-    matchScores: {
-      aggregate: () => ({ toArray: async () => [
-        { _id: new ObjectId(ids.player), matches: 2 },
-        { _id: new ObjectId(ids.otherPlayer), matches: 1 },
-      ] }),
+      aggregate: (pipeline: Record<string, unknown>[]) => ({ toArray: async () =>
+        (pipeline[0]?.$match as Record<string, unknown>)?.status === "present"
+          ? [{ _id: new ObjectId(ids.player), matches: 2 }, { _id: new ObjectId(ids.otherPlayer), matches: 1 }]
+          : [{ _id: new ObjectId(ids.player), present: 3, total: 4 }, { _id: new ObjectId(ids.otherPlayer), present: 3, total: 4 }]
+      }),
     },
   });
   const get = createDashboardHandler({
@@ -342,7 +337,11 @@ test("players receive only their own attendance and match rows", async () => {
     },
     matches: { find: () => cursor([match]) },
     attendance: {
-      aggregate: () => ({ toArray: async () => [{ _id: athlete._id, present: 3, total: 4 }] }),
+      aggregate: (pipeline: Record<string, unknown>[]) => ({ toArray: async () =>
+        (pipeline[0]?.$match as Record<string, unknown>)?.status === "present"
+          ? [{ _id: athlete._id, matches: 2 }]
+          : [{ _id: athlete._id, present: 3, total: 4 }]
+      }),
       find: () => cursor([ownAttendance, otherAttendance]),
     },
     matchScores: {

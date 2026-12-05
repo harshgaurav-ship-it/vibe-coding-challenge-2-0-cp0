@@ -5,12 +5,14 @@ import { useRouter } from "next/navigation";
 import { Activity, Award, CalendarDays, Check, ChevronRight, Dumbbell, LayoutDashboard, LockKeyhole, LogOut, MapPin, Menu, Plus, Search, ShieldCheck, Trophy, UserPlus, Users, X } from "lucide-react";
 
 type Role = "admin" | "coach" | "player" | "scout";
-type Section = "Overview" | "Attendance" | "Athletes" | "Teams" | "Matches" | "Staff";
+type Section = "Overview" | "Attendance" | "Athletes" | "Teams" | "Matches" | "Staff" | "Trial Squad";
 type Team = { id: string; name: string; sport: string; coachIds?: string[]; athleteCount?: number };
 type Athlete = { id: string; name: string; age?: number; studentId?: string; sport: string; teamId: string; team: string; year: string; attendancePercent: number; matchesPlayed: number; ready: boolean };
 type Row = { athleteId: string; name: string; studentId?: string; status: "present" | "absent" };
 type Session = { id: string; title: string; teamId: string; team: string; sport: string; date: string; time: string; status: "open" | "closed"; attendance: Row[] };
 type Match = { id: string; sessionId: string; teamId: string; team: string; sport: string; opponent: string; date: string; time: string; scores: { athleteId: string; name: string; score: number }[] };
+type SquadPlayer = { id: string; name: string; average: number | null; team?: string; ready?: boolean };
+type TrialSquad = { id: string; sport: string; date: string; locked?: boolean; short?: boolean; needsUpdate?: boolean; rosterSize?: number; players?: SquadPlayer[]; candidates?: SquadPlayer[]; result?: "in" | "out"; average?: number | null };
 type Staff = { id: string; name: string; email: string; role: Role };
 type User = { id: string; name: string; email: string; role: Role };
 type Dashboard = { user: User; organization: { name: string; type: string; city?: string } | null; teams: Team[]; athletes: Athlete[]; sessions: Session[]; matches: Match[]; metrics: { activeAthletes: number; attendanceRate: number; sessionsThisWeek: number; openSessions: number; readyCount: number } };
@@ -19,7 +21,7 @@ type Modal = "athlete" | "session" | "team" | "match" | "score" | "staff" | null
 const navigation: { name: Section; icon: typeof Users }[] = [
   { name: "Overview", icon: LayoutDashboard }, { name: "Attendance", icon: CalendarDays },
   { name: "Athletes", icon: Users }, { name: "Teams", icon: Dumbbell },
-  { name: "Matches", icon: Trophy }, { name: "Staff", icon: ShieldCheck },
+  { name: "Matches", icon: Trophy }, { name: "Staff", icon: ShieldCheck }, { name: "Trial Squad", icon: Award },
 ];
 const EMPTY_TEAMS: Team[] = [];
 const EMPTY_ATHLETES: Athlete[] = [];
@@ -34,6 +36,7 @@ export default function WorkspaceClient() {
   const router = useRouter();
   const [data, setData] = useState<Dashboard | null>(null);
   const [staff, setStaff] = useState<Staff[]>([]);
+  const [trialSquads, setTrialSquads] = useState<TrialSquad[]>([]);
   const [section, setSection] = useState<Section>("Overview");
   const [sessionId, setSessionId] = useState("");
   const [matchId, setMatchId] = useState("");
@@ -57,6 +60,8 @@ export default function WorkspaceClient() {
       const staffResponse = await fetch("/api/staff", { cache: "no-store" });
       if (staffResponse.ok) setStaff((await staffResponse.json() as { staff: Staff[] }).staff);
     }
+    const squadResponse = await fetch("/api/trial-squads", { cache: "no-store" });
+    if (squadResponse.ok) setTrialSquads((await squadResponse.json() as { squads: TrialSquad[] }).squads);
   }, [router]);
   useEffect(() => {
     let active = true;
@@ -72,6 +77,7 @@ export default function WorkspaceClient() {
   const sections = navigation.filter((item) => item.name === "Overview" ||
     (manager && ["Attendance", "Athletes", "Teams", "Matches"].includes(item.name)) ||
     (user?.role === "player" && ["Attendance", "Matches"].includes(item.name)) ||
+    (user && item.name === "Trial Squad") ||
     (user?.role === "scout" && item.name === "Athletes") ||
     ((user?.role === "admin" || user?.role === "coach") && item.name === "Staff"));
   const teams = data?.teams ?? EMPTY_TEAMS;
@@ -95,6 +101,18 @@ export default function WorkspaceClient() {
     return result;
   }
   async function reload(message: string) { await load(); toast(message); }
+  async function createTrialSquad(sport: string, date: string) {
+    try { await send("/api/trial-squads", "POST", { sport, date }); await reload("Trial squad created."); }
+    catch (reason) { toast(reason instanceof Error ? reason.message : "Trial squad could not be created."); }
+  }
+  async function changeTrialSquad(id: string, athleteIds: string[]) {
+    try { await send("/api/trial-squads/" + id, "PATCH", { athleteIds }); await reload("Squad updated."); }
+    catch (reason) { toast(reason instanceof Error ? reason.message : "Squad could not be updated."); }
+  }
+  async function lockTrialSquad(id: string) {
+    try { await send("/api/trial-squads/" + id, "PATCH", { action: "lock" }); await reload("Trial squad locked."); }
+    catch (reason) { toast(reason instanceof Error ? reason.message : "Squad could not be locked."); }
+  }
   async function attendance(session: Session, athleteId: string, status: "present" | "absent") {
     setSavingAttendance(true);
     try { await send("/api/sessions/" + session.id, "PATCH", { action: "mark", athleteId, status }); await reload("Attendance saved."); }
@@ -180,6 +198,7 @@ export default function WorkspaceClient() {
         {section === "Teams" && <TeamsPage teams={teams} athletes={athletes} staff={staff} role={data.user.role} assigningTeamId={assigningTeamId} onAssign={assignCoach} onNew={() => setModal("team")} />}
         {section === "Matches" && <MatchesPage matches={matches} sessions={sessions} athletes={athletes} manager={Boolean(manager)} onNew={() => setModal("match")} onScore={(id) => { setMatchId(id); setModal("score"); }} />}
         {section === "Staff" && <StaffPage staff={staff} onNew={() => setModal("staff")} />}
+        {section === "Trial Squad" && <TrialSquadPage role={data.user.role} squads={trialSquads} sports={sports} onCreate={createTrialSquad} onChange={changeTrialSquad} onLock={lockTrialSquad} />}
       </main>
     </div>
     {modal && <RecordModal kind={modal} teams={teams} sessions={sessions} candidates={scoreCandidates} selectedMatch={selectedMatch} onSubmit={submit} onClose={() => setModal(null)} />}
@@ -214,7 +233,7 @@ function Overview({ data, manager, open, navigate, onModal, onAttendance, saving
     <section className="fh-stat-grid"><Stat icon={Users} label={data.user.role === "player" ? "MY PROFILE" : "ACTIVE ATHLETES"} value={data.metrics.activeAthletes} detail={data.user.role === "player" ? "Private athlete record" : "Across active teams"} /><Stat icon={Activity} label="ATTENDANCE RATE" value={data.metrics.attendanceRate + "%"} detail="From closed sessions" /><Stat icon={CalendarDays} label="SESSIONS THIS WEEK" value={data.metrics.sessionsThisWeek} detail={manager ? data.metrics.openSessions + " open registers" : data.user.role === "scout" ? "Not shown to scouts" : "On your team since Monday"} /><Stat icon={Award} label="TRIAL READY" value={ready.length || data.metrics.readyCount} detail="75% attendance + 2 matches" /></section>
     <div className="fh-overview-grid"><section className="fh-card"><div className="fh-card-head"><div><small>{manager ? "LIVE ROLL CALL" : "YOUR ATTENDANCE"}</small><h2>{session?.team || "Your session record"}</h2><p>{session ? session.title + " · " + dateLabel(session.date) : "Your coach’s sessions will appear here."}</p></div>{session && <span className={"fh-pill " + session.status}>{session.status === "open" ? "Open" : "Locked"}</span>}</div>
       {session ? <><div className="fh-session-summary"><span><b>{session.attendance.length}</b> rostered</span><span><b>{present}</b> present</span><span><b>{session.attendance.length - present}</b> absent</span></div>{session.attendance.slice(0, manager ? 5 : 1).map((row) => <div className="fh-person" key={row.athleteId}><span className="fh-avatar">{initials(row.name)}</span><span><b>{row.name}</b><small>{row.studentId || "Attendance record"}</small></span>{manager && session.status === "open" ? <span className="fh-choice"><button disabled={savingAttendance} className={row.status === "present" ? "selected" : ""} onClick={() => onAttendance(session, row.athleteId, "present")}>Present</button><button disabled={savingAttendance} className={row.status === "absent" ? "selected absent" : ""} onClick={() => onAttendance(session, row.athleteId, "absent")}>Absent</button></span> : <span className={"fh-pill " + row.status}>{row.status}</span>}</div>)}{manager && session.status === "open" && <div className="fh-card-foot"><span><LockKeyhole size={13} /> Closing locks this register.</span><Action disabled={savingAttendance} onClick={() => onClose(session)}><LockKeyhole size={14} /> Review & close</Action></div>}</> : <Empty title="No sessions yet" text={manager ? "Open a team session to take your first register." : "Your attendance records will appear here."} action={manager ? <Action onClick={open}><Plus size={14} /> Open session</Action> : undefined} />}</section>
-    <section className="fh-card"><div className="fh-card-head"><div><small>ELIGIBILITY TRACKER</small><h2>Trial-ready athletes</h2><p>Attendance and match requirements met.</p></div><button className="fh-round" onClick={() => navigate("Athletes")}><ChevronRight size={16} /></button></div>{ready.slice(0, 5).map((person) => <div className="fh-person" key={person.id}><span className="fh-avatar">{initials(person.name)}</span><span><b>{person.name}</b><small>{person.sport} · {person.team}</small></span><strong className="fh-readiness">{person.attendancePercent}%<small>{person.matchesPlayed} matches</small></strong></div>)}{!ready.length && <Empty title="Readiness builds over time" text="Players qualify at 75% attendance with two match scores." />}</section></div>
+    <section className="fh-card"><div className="fh-card-head"><div><small>ELIGIBILITY TRACKER</small><h2>Trial-ready athletes</h2><p>Attendance and match requirements met.</p></div><button className="fh-round" onClick={() => navigate("Athletes")}><ChevronRight size={16} /></button></div>{ready.slice(0, 5).map((person) => <div className="fh-person" key={person.id}><span className="fh-avatar">{initials(person.name)}</span><span><b>{person.name}</b><small>{person.sport} · {person.team}</small></span><strong className="fh-readiness">{person.attendancePercent}%<small>{person.matchesPlayed} matches</small></strong></div>)}{!ready.length && <Empty title="Readiness builds over time" text="Players need 75% attendance and Present status in at least two matches. Scores do not affect readiness." />}</section></div>
   </>;
 }
 
@@ -236,6 +255,52 @@ function TeamsPage({ teams, athletes, staff, role, assigningTeamId, onAssign, on
 
 function MatchesPage({ matches, sessions, athletes, manager, onNew, onScore }: { matches: Match[]; sessions: Session[]; athletes: Athlete[]; manager: boolean; onNew: () => void; onScore: (id: string) => void }) {
   return <><Heading eyebrow="COMPETITION CALENDAR" title="Matches & events" text="Each match is linked to the exact closed attendance register used for score eligibility." action={manager ? <Action onClick={onNew}><Plus size={15} /> Add match</Action> : undefined} /><section className="fh-card"><div className="fh-card-head"><div><small>SEASON RECORD</small><h2>Matches</h2></div></div>{matches.map((match) => { const linked = sessions.find((item) => item.id === match.sessionId && item.status === "closed"); const eligible = athletes.some((person) => linked?.attendance.some((row) => row.athleteId === person.id && row.status === "present")); return <article className="fh-match-row" key={match.id}><span className="fh-date-chip">{dateLabel(match.date)}</span><span className="fh-match-copy"><small>{match.team} · {match.sport}</small><b>{match.opponent}</b><span>{match.time}</span>{match.scores.map((score) => <small key={score.athleteId}>{score.name}: <strong>{score.score}</strong></small>)}</span><span className={"fh-pill " + (linked ? "present" : "absent")}>{linked ? "Register linked" : "Register unavailable"}</span>{manager && linked && eligible && <Action secondary onClick={() => onScore(match.id)}><Award size={14} /> Record score</Action>}</article>; })}{!matches.length && <Empty title="No matches recorded" text={manager ? "Add a match after closing attendance for its team and date." : "Your match records will appear here."} action={manager ? <Action onClick={onNew}><Plus size={14} /> Add match</Action> : undefined} />}</section></>;
+}
+
+function averageLabel(value: number | null | undefined) {
+  return value === null || value === undefined ? "No score yet" : `${Number(value.toFixed(2))} average`;
+}
+
+function TrialSquadPage({ role, squads, sports, onCreate, onChange, onLock }: {
+  role: Role; squads: TrialSquad[]; sports: string[];
+  onCreate: (sport: string, date: string) => void;
+  onChange: (id: string, athleteIds: string[]) => void;
+  onLock: (id: string) => void;
+}) {
+  const [sport, setSport] = useState(sports[0] ?? "");
+  const [date, setDate] = useState(today());
+  const canManage = role === "coach" || role === "admin";
+  return <>
+    <Heading eyebrow="READY PLAYER SELECTION" title="Trial squad" text="Choose one sport and date. Ready players rank by their average score in that sport." />
+    {canManage && <form className="fh-toolbar fh-squad-create" onSubmit={(event) => { event.preventDefault(); if (sport) onCreate(sport, date); }}>
+      <label>Sport<select value={sport} onChange={(event) => setSport(event.target.value)} required><option value="" disabled>Select sport</option>{sports.map((item) => <option key={item}>{item}</option>)}</select></label>
+      <label>Squad date<input type="date" value={date} onChange={(event) => setDate(event.target.value)} required /></label>
+      <button className="fh-button primary" disabled={!sport}><Plus size={15} /> Pick top five</button>
+    </form>}
+    {!squads.length ? <Empty title={canManage ? "No trial squads yet" : "No squad results yet"} text={canManage ? "Pick a sport and date to select the highest ranked Ready players." : "Your squad results will appear here when a coach creates one."} /> :
+      <div className="fh-list">{squads.map((squad) => <TrialSquadCard key={`${squad.id}:${(squad.players ?? []).map((player) => `${player.id}-${player.ready}`).join(",")}:${(squad.candidates ?? []).map((candidate) => candidate.id).join(",")}:${squad.needsUpdate}`} squad={squad} role={role} onChange={onChange} onLock={onLock} />)}</div>}
+  </>;
+}
+
+function TrialSquadCard({ squad, role, onChange, onLock }: { squad: TrialSquad; role: Role; onChange: (id: string, athleteIds: string[]) => void; onLock: (id: string) => void }) {
+  const players = squad.players ?? [];
+  const candidates = squad.candidates ?? [];
+  const canEdit = (role === "coach" || role === "admin") && !squad.locked;
+  const currentReadyIds = players.filter((player) => player.ready !== false).map((player) => player.id);
+  const [selected, setSelected] = useState(currentReadyIds);
+  const hasUnsavedChanges = Boolean(squad.needsUpdate) || selected.join(",") !== currentReadyIds.join(",");
+  const selectionSize = Math.min(5, candidates.length);
+  const selectionIncomplete = selected.length !== selectionSize || selected.some((id) => !id);
+  if (role === "player") return <article className="fh-card fh-row"><div><strong>{squad.sport} · {dateLabel(squad.date)}</strong><small>Your result: {squad.result === "in" ? "In the squad" : "Out"}</small></div><span>{averageLabel(squad.average)}</span></article>;
+  const rosterSize = squad.rosterSize ?? players.length;
+  const title = role === "scout" ? (squad.short ? "Short trial squad" : "Trial squad") : `${squad.short ? "Short squad" : "Trial squad"} · ${rosterSize} of 5`;
+  return <article className="fh-card fh-squad-card"><div className="fh-card-head"><div><small>{squad.sport.toUpperCase()} · {dateLabel(squad.date)}</small><h2>{title}</h2></div><span className="fh-pill">{squad.locked ? "Locked" : "Open"}</span></div>
+    {canEdit ? <>
+      {squad.needsUpdate && <p className="fh-modal-note">The Ready list has changed. Save an updated roster before locking this squad.</p>}
+      <div className="fh-squad-edit">{Array.from({ length: selectionSize }, (_, index) => <label key={index}>Player {index + 1}<select value={selected[index] ?? ""} onChange={(event) => setSelected((current) => { const next = Array.from({ length: selectionSize }, (_, slot) => current[slot] ?? ""); next[index] = event.target.value; return next; })}><option value="" disabled>Choose a Ready player</option>{candidates.map((candidate) => <option key={candidate.id} value={candidate.id} disabled={selected.includes(candidate.id) && selected[index] !== candidate.id}>{candidate.name} · {averageLabel(candidate.average)}</option>)}</select></label>)}</div>
+      <div className="fh-modal-actions"><button className="fh-button secondary" onClick={() => onChange(squad.id, selected.filter(Boolean))} disabled={selectionIncomplete || !hasUnsavedChanges}>Save selection</button><button className="fh-button primary" onClick={() => onLock(squad.id)} disabled={hasUnsavedChanges}><LockKeyhole size={15} /> {hasUnsavedChanges ? "Save selection first" : "Lock squad"}</button></div>
+    </> : <ol className="fh-squad-list">{players.map((player) => <li key={player.id}><span>{player.name}</span><strong>{averageLabel(player.average)}</strong></li>)}</ol>}
+  </article>;
 }
 
 function StaffPage({ staff, onNew }: { staff: Staff[]; onNew: () => void }) {

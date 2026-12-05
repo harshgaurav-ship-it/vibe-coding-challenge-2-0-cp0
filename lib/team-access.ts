@@ -1,12 +1,12 @@
-import { ObjectId, type Db } from "mongodb";
+import { ObjectId, type ClientSession, type Db } from "mongodb";
 import type { AuthUser, TeamDocument } from "@/lib/types";
 
-export async function getAccessibleTeamIds(db: Db, user: AuthUser): Promise<ObjectId[] | null> {
+export async function getAccessibleTeamIds(db: Db, user: AuthUser, session?: ClientSession): Promise<ObjectId[] | null> {
   const organizationId = new ObjectId(user.organizationId);
   if (user.role === "admin") return null;
   if (user.role === "coach") {
     const teams = await db.collection<TeamDocument>("teams")
-      .find({ organizationId, coachIds: new ObjectId(user.id) }, { projection: { _id: 1 } })
+      .find({ organizationId, coachIds: new ObjectId(user.id) }, { projection: { _id: 1 }, session })
       .toArray();
     return teams.map((team) => team._id);
   }

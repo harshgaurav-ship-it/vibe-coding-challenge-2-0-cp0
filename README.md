@@ -12,7 +12,8 @@ Competition app: [Open Fieldhouse](https://vibe-coding-challenge-2-0-cp-0.vercel
 - Scouts see only athletes who meet the readiness rule.
 - Each new session starts with every rostered athlete marked Absent. Coaches can mark the whole roster at once, adjust individual records, and close the session to lock the official register.
 - Every match is linked to one exact closed attendance register. A score can be saved only for an athlete marked Present in that register.
-- Trial readiness means at least 75% attendance and scores recorded in at least two matches. Exactly 75% qualifies.
+- Trial readiness means at least 75% attendance and being marked Present for at least two matches. Scores do not affect readiness. Exactly 75% qualifies.
+- Coaches can create one dated trial squad per sport. The top five Ready players by average score are selected; short squads stay short, roster changes are allowed until lock, scouts see only Ready squad members, and players see only their own result and average.
 - Each record is entered in its own field, including a player’s sport and a match’s date and sport. The server checks that the values agree with the selected team and closed register.
 - Related writes are saved together in one database transaction.
 

@@ -52,7 +52,7 @@ export function createDashboardHandler(dependencies: Partial<Dependencies> = {})
       const allAthletes = await db.collection<AthleteDocument>("athletes").find(athleteQuery).sort({ name: 1 }).toArray();
       const { start: weekStart, end: weekEnd } = currentWeekRange();
       const sessionQuery = { organizationId, ...scope };
-      const [recentSessions, recentMatches, sessionsThisWeek, openSessions, attendanceStats, scoreStats] = await Promise.all([
+      const [recentSessions, recentMatches, sessionsThisWeek, openSessions, attendanceStats, matchesPlayedStats] = await Promise.all([
         access.user.role === "scout"
           ? Promise.resolve([] as SessionDocument[])
           : db.collection<SessionDocument>("sessions").find(sessionQuery).sort({ date: -1, startTime: -1, _id: -1 }).limit(PAGE_SIZE).toArray(),
@@ -70,9 +70,12 @@ export function createDashboardHandler(dependencies: Partial<Dependencies> = {})
           { $match: { "sessionDoc.organizationId": organizationId, "sessionDoc.status": "closed" } },
           { $group: { _id: "$athleteId", present: { $sum: { $cond: [{ $eq: ["$status", "present"] }, 1, 0] } }, total: { $sum: 1 } } },
         ]).toArray(),
-        db.collection("matchScores").aggregate<{ _id: ObjectId; matches: number }>([
-          { $match: { organizationId } },
-          { $lookup: { from: "matches", localField: "matchId", foreignField: "_id", as: "matchDoc" } },
+        db.collection("attendance").aggregate<{ _id: ObjectId; matches: number }>([
+          { $match: { organizationId, status: "present" } },
+          { $lookup: { from: "sessions", localField: "sessionId", foreignField: "_id", as: "sessionDoc" } },
+          { $unwind: "$sessionDoc" },
+          { $match: { "sessionDoc.organizationId": organizationId, "sessionDoc.status": "closed" } },
+          { $lookup: { from: "matches", localField: "sessionId", foreignField: "sessionId", as: "matchDoc" } },
           { $unwind: "$matchDoc" },
           { $match: { "matchDoc.organizationId": organizationId } },
           { $group: { _id: "$athleteId", matches: { $sum: 1 } } },
@@ -80,7 +83,7 @@ export function createDashboardHandler(dependencies: Partial<Dependencies> = {})
       ]);
 
       const attendanceByAthlete = new Map(attendanceStats.map((row) => [String(row._id), { present: row.present, total: row.total }]));
-      const matchesByAthlete = new Map(scoreStats.map((row) => [String(row._id), row.matches]));
+      const matchesByAthlete = new Map(matchesPlayedStats.map((row) => [String(row._id), row.matches]));
       const athleteStats = (athlete: AthleteDocument) => {
         const attendance = attendanceByAthlete.get(String(athlete._id)) ?? { present: 0, total: 0 };
         const matchesPlayed = matchesByAthlete.get(String(athlete._id)) ?? 0;

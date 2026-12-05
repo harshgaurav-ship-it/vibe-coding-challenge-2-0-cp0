@@ -51,3 +51,13 @@ export const scoreSchema = z.object({
   athleteId: z.string().regex(/^[a-f\d]{24}$/i),
   score: z.number().finite().min(0).max(10000),
 });
+
+export const trialSquadSchema = z.object({
+  sport: z.string().trim().min(2).max(50),
+  date: calendarDate,
+});
+
+export const trialSquadRosterSchema = z.object({
+  action: z.enum(["replace", "lock"]).optional(),
+  athleteIds: z.array(z.string().regex(/^[a-f\d]{24}$/i)).max(5).optional(),
+}).refine((value) => value.action === "lock" || Array.isArray(value.athleteIds), "Choose squad members.");
