@@ -36,7 +36,21 @@ export async function POST(request: Request) {
   const parsed = await readJson(request);
   if (!parsed.ok) return privateJson({ error: parsed.error }, parsed.status);
   const validation = athleteSchema.safeParse(parsed.body);
-  if (!validation.success) return privateJson({ error: "Check the athlete details and try again." }, 400);
+  if (!validation.success) {
+    const field = String(validation.error.issues[0]?.path[0] ?? "");
+    const fieldErrors: Record<string, string> = {
+      name: "Enter a full name.",
+      age: "Enter an age between 5 and 100.",
+      studentId: "Enter a valid student ID.",
+      sport: "Enter a sport.",
+      teamId: "Choose a team.",
+      year: "Enter a class or year.",
+      joinedAt: "Choose a valid date joined.",
+      email: "Enter a valid player email or leave it empty.",
+      password: "Use a temporary password between 12 and 128 characters.",
+    };
+    return privateJson({ error: fieldErrors[field] ?? "Check the athlete details and try again." }, 400);
+  }
   const { name, age, studentId, sport, teamId, year, joinedAt, email, password } = validation.data;
   if ((email && !password) || (!email && password)) return privateJson({ error: "Enter both a login email and a temporary password, or leave both empty." }, 400);
 
