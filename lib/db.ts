@@ -40,6 +40,8 @@ export async function getDb() {
       db.collection("attendance").createIndex({ organizationId: 1, sessionId: 1, athleteId: 1 }, { unique: true }),
       db.collection("matches").createIndex({ organizationId: 1, teamId: 1, date: 1, opponent: 1 }, { unique: true }),
       db.collection("matchScores").createIndex({ organizationId: 1, matchId: 1, athleteId: 1 }, { unique: true }),
+      db.collection("trialSquads").createIndex({ organizationId: 1, sport: 1, date: 1 }, { unique: true }),
+      db.collection("trialSquadMembers").createIndex({ organizationId: 1, date: 1, athleteId: 1 }, { unique: true }),
       db.collection("loginAttempts").createIndex({ key: 1 }, { unique: true }),
       db.collection("loginAttempts").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
     ]).then(() => undefined).catch((error: unknown) => {

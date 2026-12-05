@@ -101,6 +101,19 @@ export interface MatchScoreDocument {
   updatedAt: Date;
 }
 
+export interface TrialSquadDocument {
+  _id: ObjectId;
+  organizationId: ObjectId;
+  sport: string;
+  date: string;
+  athleteIds: ObjectId[];
+  averages: { athleteId: ObjectId; average: number | null }[];
+  createdBy: ObjectId;
+  createdAt: Date;
+  locked: boolean;
+  lockedAt?: Date;
+}
+
 export interface AuthUser {
   id: string;
   organizationId: string;
