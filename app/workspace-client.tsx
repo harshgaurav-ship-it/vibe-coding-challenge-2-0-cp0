@@ -2,7 +2,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Activity, Award, CalendarDays, Check, ChevronRight, Dumbbell, LayoutDashboard, LockKeyhole, LogOut, MapPin, Menu, Plus, Search, ShieldCheck, Trophy, UserPlus, Users, X } from "lucide-react";
+import { Activity, Award, CalendarDays, Check, ChevronRight, Dumbbell, LayoutDashboard, LockKeyhole, LogOut, MapPin, Menu, Plus, Search, ShieldCheck, Trash2, Trophy, UserPlus, Users, X } from "lucide-react";
 import { todayInAcademyTimezone } from "@/lib/dates";
 
 type Role = "admin" | "coach" | "player" | "scout";
@@ -114,6 +114,14 @@ export default function WorkspaceClient() {
     try { await send("/api/trial-squads/" + id, "PATCH", { action: "lock" }); await reload("Trial squad locked."); }
     catch (reason) { toast(reason instanceof Error ? reason.message : "Squad could not be locked."); }
   }
+  async function deleteTrialSquad(id: string) {
+    const squad = trialSquads.find((item) => item.id === id);
+    if (!squad || squad.locked) return;
+    const confirmed = window.confirm(`Delete the ${squad.sport} trial squad for ${dateLabel(squad.date)}? Its selection and results will be removed. This cannot be undone.`);
+    if (!confirmed) return;
+    try { await send("/api/trial-squads/" + id, "DELETE"); await reload("Trial squad deleted."); }
+    catch (reason) { toast(reason instanceof Error ? reason.message : "Squad could not be deleted."); }
+  }
   async function attendance(session: Session, athleteId: string, status: "present" | "absent") {
     setSavingAttendance(true);
     try { await send("/api/sessions/" + session.id, "PATCH", { action: "mark", athleteId, status }); await reload("Attendance saved."); }
@@ -199,7 +207,7 @@ export default function WorkspaceClient() {
         {section === "Teams" && <TeamsPage teams={teams} athletes={athletes} staff={staff} role={data.user.role} assigningTeamId={assigningTeamId} onAssign={assignCoach} onNew={() => setModal("team")} />}
         {section === "Matches" && <MatchesPage matches={matches} sessions={sessions} athletes={athletes} manager={Boolean(manager)} onNew={() => setModal("match")} onScore={(id) => { setMatchId(id); setModal("score"); }} />}
         {section === "Staff" && <StaffPage staff={staff} onNew={() => setModal("staff")} />}
-        {section === "Trial Squad" && <TrialSquadPage role={data.user.role} squads={trialSquads} sports={sports} onCreate={createTrialSquad} onChange={changeTrialSquad} onLock={lockTrialSquad} />}
+        {section === "Trial Squad" && <TrialSquadPage role={data.user.role} squads={trialSquads} sports={sports} onCreate={createTrialSquad} onChange={changeTrialSquad} onLock={lockTrialSquad} onDelete={deleteTrialSquad} />}
       </main>
     </div>
     {modal && <RecordModal kind={modal} teams={teams} sessions={sessions} candidates={scoreCandidates} selectedMatch={selectedMatch} onSubmit={submit} onClose={() => setModal(null)} />}
@@ -262,11 +270,12 @@ function averageLabel(value: number | null | undefined) {
   return value === null || value === undefined ? "No score yet" : `${Number(value.toFixed(2))} average`;
 }
 
-function TrialSquadPage({ role, squads, sports, onCreate, onChange, onLock }: {
+function TrialSquadPage({ role, squads, sports, onCreate, onChange, onLock, onDelete }: {
   role: Role; squads: TrialSquad[]; sports: string[];
   onCreate: (sport: string, date: string) => void;
   onChange: (id: string, athleteIds: string[]) => void;
   onLock: (id: string) => void;
+  onDelete: (id: string) => void;
 }) {
   const [sport, setSport] = useState(sports[0] ?? "");
   const [date, setDate] = useState(today());
@@ -279,11 +288,11 @@ function TrialSquadPage({ role, squads, sports, onCreate, onChange, onLock }: {
       <button className="fh-button primary" disabled={!sport}><Plus size={15} /> Pick top five</button>
     </form>}
     {!squads.length ? <Empty title={canManage ? "No trial squads yet" : "No squad results yet"} text={canManage ? "Pick a sport and date to select the highest ranked Ready players." : "Your squad results will appear here when a coach creates one."} /> :
-      <div className="fh-list">{squads.map((squad) => <TrialSquadCard key={`${squad.id}:${(squad.players ?? []).map((player) => `${player.id}-${player.ready}`).join(",")}:${(squad.candidates ?? []).map((candidate) => candidate.id).join(",")}:${squad.needsUpdate}`} squad={squad} role={role} onChange={onChange} onLock={onLock} />)}</div>}
+      <div className="fh-list">{squads.map((squad) => <TrialSquadCard key={`${squad.id}:${(squad.players ?? []).map((player) => `${player.id}-${player.ready}`).join(",")}:${(squad.candidates ?? []).map((candidate) => candidate.id).join(",")}:${squad.needsUpdate}`} squad={squad} role={role} onChange={onChange} onLock={onLock} onDelete={onDelete} />)}</div>}
   </>;
 }
 
-function TrialSquadCard({ squad, role, onChange, onLock }: { squad: TrialSquad; role: Role; onChange: (id: string, athleteIds: string[]) => void; onLock: (id: string) => void }) {
+function TrialSquadCard({ squad, role, onChange, onLock, onDelete }: { squad: TrialSquad; role: Role; onChange: (id: string, athleteIds: string[]) => void; onLock: (id: string) => void; onDelete: (id: string) => void }) {
   const players = squad.players ?? [];
   const candidates = squad.candidates ?? [];
   const canEdit = (role === "coach" || role === "admin") && !squad.locked;
@@ -299,7 +308,7 @@ function TrialSquadCard({ squad, role, onChange, onLock }: { squad: TrialSquad; 
     {canEdit ? <>
       {squad.needsUpdate && <p className="fh-modal-note">The Ready list has changed. Save an updated roster before locking this squad.</p>}
       <div className="fh-squad-edit">{Array.from({ length: selectionSize }, (_, index) => <label key={index}>Player {index + 1}<select value={selected[index] ?? ""} onChange={(event) => setSelected((current) => { const next = Array.from({ length: selectionSize }, (_, slot) => current[slot] ?? ""); next[index] = event.target.value; return next; })}><option value="" disabled>Choose a Ready player</option>{candidates.map((candidate) => <option key={candidate.id} value={candidate.id} disabled={selected.includes(candidate.id) && selected[index] !== candidate.id}>{candidate.name} · {averageLabel(candidate.average)}</option>)}</select></label>)}</div>
-      <div className="fh-modal-actions"><button className="fh-button secondary" onClick={() => onChange(squad.id, selected.filter(Boolean))} disabled={selectionIncomplete || !hasUnsavedChanges}>Save selection</button><button className="fh-button primary" onClick={() => onLock(squad.id)} disabled={hasUnsavedChanges}><LockKeyhole size={15} /> {hasUnsavedChanges ? "Save selection first" : "Lock squad"}</button></div>
+      <div className="fh-modal-actions"><button className="fh-button danger fh-squad-delete" onClick={() => onDelete(squad.id)}><Trash2 size={15} /> Delete squad</button><button className="fh-button secondary" onClick={() => onChange(squad.id, selected.filter(Boolean))} disabled={selectionIncomplete || !hasUnsavedChanges}>Save selection</button><button className="fh-button primary" onClick={() => onLock(squad.id)} disabled={hasUnsavedChanges}><LockKeyhole size={15} /> {hasUnsavedChanges ? "Save selection first" : "Lock squad"}</button></div>
     </> : <ol className="fh-squad-list">{players.map((player) => <li key={player.id}><span>{player.name}</span><strong>{averageLabel(player.average)}</strong></li>)}</ol>}
   </article>;
 }
